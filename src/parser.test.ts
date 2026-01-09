@@ -1,0 +1,292 @@
+import { describe, it, expect } from "vitest";
+import { parseActions, isWorkflowFile } from "./parser";
+
+const mockDocument = (content: string, fsPath = ".github/workflows/ci.yml") => {
+  const lines = content.split("\n");
+  return {
+    lineCount: lines.length,
+    lineAt: (i: number) => ({ text: lines[i] }),
+    uri: { fsPath },
+  } as any;
+};
+
+describe("parseActions", () => {
+  describe("basic parsing", () => {
+    it("parses basic action reference", () => {
+      const doc = mockDocument("    - uses: actions/checkout@v4");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "checkout",
+        currentVersion: "v4",
+        line: 0,
+      });
+    });
+
+    it("parses semver version", () => {
+      const doc = mockDocument("    - uses: actions/setup-node@v4.0.2");
+      const actions = parseActions(doc);
+      expect(actions[0].currentVersion).toBe("v4.0.2");
+    });
+
+    it("parses major.minor version", () => {
+      const doc = mockDocument("    - uses: actions/checkout@v4.1");
+      const actions = parseActions(doc);
+      expect(actions[0].currentVersion).toBe("v4.1");
+    });
+
+    it("handles multiple actions", () => {
+      const doc = mockDocument(`
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+    - uses: actions/cache@v3`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(3);
+      expect(actions.map((a) => a.repo)).toEqual([
+        "checkout",
+        "setup-node",
+        "cache",
+      ]);
+    });
+
+    it("handles action with subpath", () => {
+      const doc = mockDocument("    - uses: actions/cache/restore@v4");
+      const actions = parseActions(doc);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "cache",
+        currentVersion: "v4",
+      });
+    });
+
+    it("tracks line numbers correctly", () => {
+      const doc = mockDocument(`name: CI
+on: push
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@v4`);
+      const actions = parseActions(doc);
+      expect(actions[0].line).toBe(5);
+    });
+
+    it("tracks character positions", () => {
+      const doc = mockDocument("      - uses: actions/checkout@v4");
+      const actions = parseActions(doc);
+      expect(actions[0].startChar).toBeGreaterThan(0);
+      expect(actions[0].endChar).toBeGreaterThan(actions[0].startChar);
+    });
+  });
+
+  describe("quoted references", () => {
+    it("handles double-quoted uses", () => {
+      const doc = mockDocument('    - uses: "actions/checkout@v4"');
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].repo).toBe("checkout");
+    });
+
+    it("handles single-quoted uses", () => {
+      const doc = mockDocument("    - uses: 'actions/checkout@v4'");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].repo).toBe("checkout");
+    });
+  });
+
+  describe("comments", () => {
+    it("skips fully commented lines", () => {
+      const doc = mockDocument(`    - uses: actions/checkout@v4
+    # - uses: actions/setup-node@v3
+    - uses: actions/cache@v3`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(2);
+      expect(actions.map((a) => a.repo)).toEqual(["checkout", "cache"]);
+    });
+
+    it("skips indented comment lines", () => {
+      const doc = mockDocument(`      # - uses: commented/action@v1`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("handles inline comment after action", () => {
+      const doc = mockDocument("    - uses: actions/checkout@v4 # pin to v4");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].currentVersion).toBe("v4");
+    });
+  });
+
+  describe("skipped references", () => {
+    it("skips SHA-pinned actions", () => {
+      const doc = mockDocument(
+        "    - uses: actions/checkout@a5ac7e51b41094c92402da3b24376905380afc29",
+      );
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips local actions with ./ prefix", () => {
+      const doc = mockDocument("    - uses: ./.github/actions/my-action");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips local actions with ../ prefix", () => {
+      const doc = mockDocument("    - uses: ../shared-actions/my-action");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips docker actions", () => {
+      const doc = mockDocument("    - uses: docker://alpine:3.8");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips docker actions with registry", () => {
+      const doc = mockDocument(
+        "    - uses: docker://ghcr.io/owner/image:latest",
+      );
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips malformed references without owner/repo", () => {
+      const doc = mockDocument("    - uses: invalid@v1");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips lines without uses keyword", () => {
+      const doc = mockDocument(`name: CI
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-latest`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+  });
+
+  describe("edge cases", () => {
+    it("handles empty document", () => {
+      const doc = mockDocument("");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("handles document with only whitespace", () => {
+      const doc = mockDocument("   \n\n   \n");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("handles uses with extra whitespace", () => {
+      const doc = mockDocument("    - uses:   actions/checkout@v4");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+    });
+
+    it("handles different action owners", () => {
+      const doc = mockDocument(`
+    - uses: actions/checkout@v4
+    - uses: docker/build-push-action@v5
+    - uses: aws-actions/configure-aws-credentials@v4
+    - uses: google-github-actions/setup-gcloud@v2`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(4);
+      expect(actions.map((a) => a.owner)).toEqual([
+        "actions",
+        "docker",
+        "aws-actions",
+        "google-github-actions",
+      ]);
+    });
+
+    it("handles version without v prefix", () => {
+      const doc = mockDocument("    - uses: some/action@1.2.3");
+      const actions = parseActions(doc);
+      expect(actions[0].currentVersion).toBe("1.2.3");
+    });
+
+    it("handles branch name as version", () => {
+      const doc = mockDocument("    - uses: actions/checkout@main");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].currentVersion).toBe("main");
+    });
+  });
+});
+
+describe("isWorkflowFile", () => {
+  describe("valid workflow files", () => {
+    it("returns true for yml files in .github/workflows", () => {
+      const doc = mockDocument("", "/project/.github/workflows/ci.yml");
+      expect(isWorkflowFile(doc)).toBe(true);
+    });
+
+    it("returns true for yaml files in .github/workflows", () => {
+      const doc = mockDocument("", "/project/.github/workflows/ci.yaml");
+      expect(isWorkflowFile(doc)).toBe(true);
+    });
+
+    it("handles nested project paths", () => {
+      const doc = mockDocument(
+        "",
+        "/home/user/projects/myapp/.github/workflows/deploy.yml",
+      );
+      expect(isWorkflowFile(doc)).toBe(true);
+    });
+
+    it("handles Windows paths with forward slashes", () => {
+      const doc = mockDocument(
+        "",
+        "C:/Users/dev/project/.github/workflows/ci.yml",
+      );
+      expect(isWorkflowFile(doc)).toBe(true);
+    });
+
+    it("handles Windows paths with backslashes", () => {
+      const doc = mockDocument(
+        "",
+        "C:\\Users\\dev\\project\\.github\\workflows\\ci.yml",
+      );
+      expect(isWorkflowFile(doc)).toBe(true);
+    });
+  });
+
+  describe("invalid workflow files", () => {
+    it("returns false for non-yaml files in workflows directory", () => {
+      const doc = mockDocument("", "/project/.github/workflows/README.md");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+
+    it("returns false for yaml files outside workflows directory", () => {
+      const doc = mockDocument("", "/project/config.yml");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+
+    it("returns false for yaml files in wrong github directory", () => {
+      const doc = mockDocument("", "/project/.github/actions/action.yml");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+
+    it("returns false for yaml files in .github root", () => {
+      const doc = mockDocument("", "/project/.github/dependabot.yml");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+
+    it("returns false for workflow-like path not in .github", () => {
+      const doc = mockDocument("", "/project/workflows/ci.yml");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+
+    it("returns false for files with yml in name but wrong extension", () => {
+      const doc = mockDocument("", "/project/.github/workflows/ci.yml.bak");
+      expect(isWorkflowFile(doc)).toBe(false);
+    });
+  });
+});

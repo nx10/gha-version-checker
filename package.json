@@ -1,0 +1,72 @@
+{
+  "name": "gha-version-checker",
+  "displayName": "GitHub Actions Version Checker",
+  "description": "Check for outdated GitHub Actions in your workflows",
+  "version": "0.0.1",
+  "publisher": "nx10",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nx10/gha-version-checker"
+  },
+  "engines": {
+    "vscode": "^1.108.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "activationEvents": [
+    "workspaceContains:.github/workflows/*.yml",
+    "workspaceContains:.github/workflows/*.yaml"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "gha-version-checker.checkVersions",
+        "title": "Check GitHub Actions Versions"
+      }
+    ],
+    "configuration": {
+      "title": "GitHub Actions Version Checker",
+      "properties": {
+        "gha-version-checker.githubToken": {
+          "type": "string",
+          "default": "",
+          "description": "GitHub personal access token (optional, increases rate limit)"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run package",
+    "compile": "npm run check-types && npm run lint && node esbuild.js",
+    "watch": "npm-run-all -p watch:*",
+    "watch:esbuild": "node esbuild.js --watch",
+    "watch:tsc": "tsc --noEmit --watch --project tsconfig.json",
+    "package": "npm run check-types && npm run lint && node esbuild.js --production",
+    "pretest": "npm run compile && npm run lint",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src",
+    "format": "prettier --write \"src/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\"",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "22.x",
+    "@types/semver": "^7.7.1",
+    "@types/vscode": "^1.108.0",
+    "esbuild": "^0.27.1",
+    "eslint": "^9.39.1",
+    "npm-run-all": "^4.1.5",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.1",
+    "vitest": "^1.6.1"
+  },
+  "dependencies": {
+    "semver": "^7.7.3",
+    "yaml": "^2.3.0"
+  }
+}
