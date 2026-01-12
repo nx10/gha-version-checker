@@ -3,6 +3,7 @@ import type { ActionReference } from "./types";
 
 const ACTION_PATTERN = /uses:\s*['"]?([^@\s'"]+)@([^\s'"#]+)/;
 const SHA_PATTERN = /^[a-f0-9]{40}$/i;
+const SEMVER_TAG_PATTERN = /^v?\d+(\.\d+)*(-[\w.]+)?(\+[\w.]+)?$/;
 
 export function parseActions(document: vscode.TextDocument): ActionReference[] {
   const actions: ActionReference[] = [];
@@ -31,7 +32,18 @@ export function parseActions(document: vscode.TextDocument): ActionReference[] {
       continue;
     }
 
+    // Skip SHAs
     if (SHA_PATTERN.test(version)) {
+      continue;
+    }
+
+    // Skip branch refs (contain slashes like release/v1)
+    if (version.includes("/")) {
+      continue;
+    }
+
+    // Skip non-semver refs (main, master, develop, etc.)
+    if (!SEMVER_TAG_PATTERN.test(version)) {
       continue;
     }
 

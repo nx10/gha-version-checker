@@ -169,6 +169,26 @@ jobs:
       const actions = parseActions(doc);
       expect(actions).toHaveLength(0);
     });
+
+    it("skips branch references with slashes", () => {
+      const doc = mockDocument(
+        "    - uses: pypa/gh-action-pypi-publish@release/v1",
+      );
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips simple branch names", () => {
+      const doc = mockDocument("    - uses: actions/checkout@main");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
+
+    it("skips develop branch", () => {
+      const doc = mockDocument("    - uses: some/action@develop");
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(0);
+    });
   });
 
   describe("edge cases", () => {
@@ -210,13 +230,6 @@ jobs:
       const doc = mockDocument("    - uses: some/action@1.2.3");
       const actions = parseActions(doc);
       expect(actions[0].currentVersion).toBe("1.2.3");
-    });
-
-    it("handles branch name as version", () => {
-      const doc = mockDocument("    - uses: actions/checkout@main");
-      const actions = parseActions(doc);
-      expect(actions).toHaveLength(1);
-      expect(actions[0].currentVersion).toBe("main");
     });
   });
 });
