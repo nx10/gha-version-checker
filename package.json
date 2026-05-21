@@ -2,18 +2,41 @@
   "name": "gha-version-checker",
   "displayName": "GitHub Actions Version Checker",
   "description": "Check for outdated GitHub Actions in your workflows",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "publisher": "nx10",
+  "license": "MIT",
+  "icon": "icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/nx10/gha-version-checker"
   },
+  "bugs": {
+    "url": "https://github.com/nx10/gha-version-checker/issues"
+  },
+  "homepage": "https://github.com/nx10/gha-version-checker#readme",
   "engines": {
     "vscode": "^1.108.0"
   },
   "categories": [
-    "Linters"
+    "Linters",
+    "Other"
   ],
+  "keywords": [
+    "github",
+    "github-actions",
+    "actions",
+    "workflow",
+    "yaml",
+    "ci",
+    "cd",
+    "version",
+    "dependabot",
+    "linter"
+  ],
+  "galleryBanner": {
+    "color": "#24292e",
+    "theme": "dark"
+  },
   "activationEvents": [
     "workspaceContains:.github/workflows/*.yml",
     "workspaceContains:.github/workflows/*.yaml"
@@ -23,7 +46,18 @@
     "commands": [
       {
         "command": "gha-version-checker.checkVersions",
-        "title": "Check GitHub Actions Versions"
+        "title": "Check Versions",
+        "category": "GitHub Actions Version Checker"
+      },
+      {
+        "command": "gha-version-checker.setToken",
+        "title": "Set GitHub Token",
+        "category": "GitHub Actions Version Checker"
+      },
+      {
+        "command": "gha-version-checker.clearToken",
+        "title": "Clear GitHub Token",
+        "category": "GitHub Actions Version Checker"
       }
     ],
     "configuration": {
@@ -32,7 +66,8 @@
         "gha-version-checker.githubToken": {
           "type": "string",
           "default": "",
-          "description": "GitHub personal access token (optional, increases rate limit)"
+          "description": "GitHub personal access token (optional, increases rate limit).",
+          "markdownDeprecationMessage": "Storing tokens in settings is insecure. Run the **GitHub Actions Version Checker: Set GitHub Token** command instead to store your token in the OS keychain."
         }
       }
     }
@@ -53,20 +88,18 @@
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
     "@types/semver": "^7.7.1",
     "@types/vscode": "^1.108.0",
-    "esbuild": "^0.27.1",
-    "eslint": "^9.39.1",
+    "esbuild": "^0.28.0",
+    "eslint": "^10.4.0",
     "npm-run-all": "^4.1.5",
-    "prettier": "^3.7.4",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.48.1",
-    "vitest": "^1.6.1"
+    "prettier": "^3.8.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.59.4",
+    "vitest": "^4.1.7"
   },
   "dependencies": {
-    "semver": "^7.7.3",
-    "yaml": "^2.3.0"
+    "semver": "^7.8.1"
   }
 }

@@ -2,7 +2,10 @@ import * as vscode from "vscode";
 import type { CachedVersion } from "./types";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const SECRET_KEY = "gha-version-checker.githubToken";
+
 const versionCache = new Map<string, CachedVersion>();
+let secretStorage: vscode.SecretStorage | undefined;
 
 interface GitHubRelease {
   tag_name: string;
@@ -12,7 +15,24 @@ interface GitHubTag {
   name: string;
 }
 
-function buildHeaders(token?: string): Record<string, string> {
+export function initializeGitHub(context: vscode.ExtensionContext): void {
+  secretStorage = context.secrets;
+}
+
+async function getToken(): Promise<string | undefined> {
+  if (secretStorage) {
+    const stored = await secretStorage.get(SECRET_KEY);
+    if (stored) {
+      return stored;
+    }
+  }
+  const settingToken = vscode.workspace
+    .getConfiguration("gha-version-checker")
+    .get<string>("githubToken");
+  return settingToken || undefined;
+}
+
+function buildHeaders(token: string | undefined): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github.v3+json",
     "User-Agent": "vscode-gha-version-checker",
@@ -61,7 +81,7 @@ async function fetchLatestRelease(
     const remaining = response.headers.get("x-ratelimit-remaining");
     if (remaining === "0") {
       vscode.window.showWarningMessage(
-        "GitHub API rate limit exceeded. Add a token in settings.",
+        "GitHub API rate limit exceeded. Run 'GitHub Actions Version Checker: Set GitHub Token' to raise the limit.",
       );
     }
   }
@@ -98,8 +118,7 @@ export async function getLatestVersion(
     return cached;
   }
 
-  const config = vscode.workspace.getConfiguration("gha-version-checker");
-  const token = config.get<string>("githubToken");
+  const token = await getToken();
   const headers = buildHeaders(token);
 
   try {
@@ -118,6 +137,20 @@ export async function getLatestVersion(
     console.error(`Failed to fetch version for ${owner}/${repo}:`, error);
     return null;
   }
+}
+
+export async function setToken(token: string): Promise<void> {
+  if (!secretStorage) {
+    throw new Error("SecretStorage not initialized");
+  }
+  await secretStorage.store(SECRET_KEY, token);
+}
+
+export async function deleteToken(): Promise<void> {
+  if (!secretStorage) {
+    throw new Error("SecretStorage not initialized");
+  }
+  await secretStorage.delete(SECRET_KEY);
 }
 
 export function clearCache(): void {
