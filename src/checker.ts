@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import type { ActionReference } from "./types";
 import { parseActions } from "./parser";
-import { getLatestVersion } from "./github";
+import { getLatestVersion, getVersionTags } from "./github";
+import type { VersionTags } from "./github";
 import { compareVersions } from "./version";
 
 let diagnosticCollection: vscode.DiagnosticCollection;
@@ -33,22 +34,70 @@ export function initializeChecker(context: vscode.ExtensionContext): void {
 
 interface CheckResult {
   action: ActionReference;
+  currentVersion: string | null;
   latest: string | null;
 }
 
+interface RepoInfo {
+  latest: string | null;
+  tags: VersionTags | null;
+}
+
+function repoKey(action: ActionReference): string {
+  return `${action.owner}/${action.repo}`;
+}
+
+// Fetch latest version once per repo (and the tag inventory once per repo that
+// has pinned refs), so duplicate references to the same action within a file
+// don't each trigger their own API calls.
+async function fetchRepoInfo(
+  actions: ActionReference[],
+): Promise<Map<string, RepoInfo>> {
+  const pinnedRepos = new Set(actions.filter((a) => a.pinnedSha).map(repoKey));
+  const keys = [...new Set(actions.map(repoKey))];
+
+  const entries = await Promise.all(
+    keys.map(async (key) => {
+      const [owner, repo] = key.split("/");
+      const latest = await getLatestVersion(owner, repo);
+      const tags = pinnedRepos.has(key)
+        ? await getVersionTags(owner, repo)
+        : null;
+      return [key, { latest, tags }] as const;
+    }),
+  );
+
+  return new Map(entries);
+}
+
+// Resolve the comparable current and latest versions for each action. For a
+// SHA pin, the current version is reverse-looked-up from the repo's tag
+// inventory; currentVersion is null when it cannot be resolved (no token, or
+// pinned to an untagged commit), signalling the action is skipped.
 async function fetchVersions(
   actions: ActionReference[],
 ): Promise<CheckResult[]> {
-  return Promise.all(
-    actions.map(async (action) => ({
-      action,
-      latest: await getLatestVersion(action.owner, action.repo),
-    })),
-  );
+  const repoInfo = await fetchRepoInfo(actions);
+
+  return actions.map((action) => {
+    const info = repoInfo.get(repoKey(action))!;
+
+    if (!action.pinnedSha) {
+      return {
+        action,
+        currentVersion: action.currentVersion,
+        latest: info.latest,
+      };
+    }
+
+    const currentVersion = info.tags?.bySha.get(action.pinnedSha) ?? null;
+    return { action, currentVersion, latest: info.latest };
+  });
 }
 
 function createDiagnostic(
   action: ActionReference,
+  currentVersion: string,
   latest: string,
 ): vscode.Diagnostic {
   const range = new vscode.Range(
@@ -60,7 +109,7 @@ function createDiagnostic(
 
   const diagnostic = new vscode.Diagnostic(
     range,
-    `${action.owner}/${action.repo}: ${action.currentVersion} → ${latest} available`,
+    `${action.owner}/${action.repo}: ${currentVersion} → ${latest} available`,
     vscode.DiagnosticSeverity.Warning,
   );
 
@@ -92,7 +141,7 @@ function createDecoration(
   };
 }
 
-export async function checkWorkflowFile(
+export async function checkActionsFile(
   document: vscode.TextDocument,
 ): Promise<void> {
   const actions = parseActions(document);
@@ -108,15 +157,15 @@ export async function checkWorkflowFile(
     async () => {
       const results = await fetchVersions(actions);
 
-      for (const { action, latest } of results) {
-        if (!latest) {
+      for (const { action, currentVersion, latest } of results) {
+        if (!latest || !currentVersion) {
           continue;
         }
 
-        const status = compareVersions(action.currentVersion, latest);
+        const status = compareVersions(currentVersion, latest);
 
         if (status === "outdated") {
-          diagnostics.push(createDiagnostic(action, latest));
+          diagnostics.push(createDiagnostic(action, currentVersion, latest));
           outdatedDecorations.push(
             createDecoration(action, `  ⚠️ ${latest} available`),
           );

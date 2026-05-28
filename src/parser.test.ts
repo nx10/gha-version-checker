@@ -1,12 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { parseActions, isWorkflowFile } from "./parser";
+import { parseActions, isActionsFile } from "./parser";
 
-const mockDocument = (content: string, fsPath = ".github/workflows/ci.yml") => {
+const mockDocument = (
+  content: string,
+  fsPath = ".github/workflows/ci.yml",
+  scheme = "file",
+) => {
   const lines = content.split("\n");
   return {
     lineCount: lines.length,
     lineAt: (i: number) => ({ text: lines[i] }),
-    uri: { fsPath },
+    uri: { fsPath, scheme },
   } as any;
 };
 
@@ -120,14 +124,6 @@ jobs:
   });
 
   describe("skipped references", () => {
-    it("skips SHA-pinned actions", () => {
-      const doc = mockDocument(
-        "    - uses: actions/checkout@a5ac7e51b41094c92402da3b24376905380afc29",
-      );
-      const actions = parseActions(doc);
-      expect(actions).toHaveLength(0);
-    });
-
     it("skips local actions with ./ prefix", () => {
       const doc = mockDocument("    - uses: ./.github/actions/my-action");
       const actions = parseActions(doc);
@@ -232,18 +228,65 @@ jobs:
       expect(actions[0].currentVersion).toBe("1.2.3");
     });
   });
+
+  describe("SHA-pinned references", () => {
+    const SHA = "a5ac7e51b41094c92402da3b24376905380afc29";
+
+    it("emits a pin reference with pinnedSha set", () => {
+      const doc = mockDocument(`    - uses: actions/checkout@${SHA}`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "checkout",
+        pinnedSha: SHA,
+        line: 0,
+      });
+    });
+
+    it("emits a pin reference even with a trailing version comment", () => {
+      const doc = mockDocument(`    - uses: actions/checkout@${SHA} # v4.1.1`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].pinnedSha).toBe(SHA);
+    });
+
+    it("does not set pinnedSha for tag references", () => {
+      const doc = mockDocument("    - uses: actions/checkout@v4");
+      const actions = parseActions(doc);
+      expect(actions[0].pinnedSha).toBeUndefined();
+    });
+
+    it("normalizes an uppercase SHA to lowercase", () => {
+      const doc = mockDocument(
+        `    - uses: actions/checkout@${SHA.toUpperCase()}`,
+      );
+      const actions = parseActions(doc);
+      expect(actions[0].pinnedSha).toBe(SHA);
+    });
+
+    it("handles a subpath action pinned to a SHA", () => {
+      const doc = mockDocument(`    - uses: actions/cache/restore@${SHA}`);
+      const actions = parseActions(doc);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "cache",
+        pinnedSha: SHA,
+      });
+    });
+  });
 });
 
-describe("isWorkflowFile", () => {
-  describe("valid workflow files", () => {
+describe("isActionsFile", () => {
+  describe("workflow files", () => {
     it("returns true for yml files in .github/workflows", () => {
       const doc = mockDocument("", "/project/.github/workflows/ci.yml");
-      expect(isWorkflowFile(doc)).toBe(true);
+      expect(isActionsFile(doc)).toBe(true);
     });
 
     it("returns true for yaml files in .github/workflows", () => {
       const doc = mockDocument("", "/project/.github/workflows/ci.yaml");
-      expect(isWorkflowFile(doc)).toBe(true);
+      expect(isActionsFile(doc)).toBe(true);
     });
 
     it("handles nested project paths", () => {
@@ -251,7 +294,7 @@ describe("isWorkflowFile", () => {
         "",
         "/home/user/projects/myapp/.github/workflows/deploy.yml",
       );
-      expect(isWorkflowFile(doc)).toBe(true);
+      expect(isActionsFile(doc)).toBe(true);
     });
 
     it("handles Windows paths with forward slashes", () => {
@@ -259,7 +302,7 @@ describe("isWorkflowFile", () => {
         "",
         "C:/Users/dev/project/.github/workflows/ci.yml",
       );
-      expect(isWorkflowFile(doc)).toBe(true);
+      expect(isActionsFile(doc)).toBe(true);
     });
 
     it("handles Windows paths with backslashes", () => {
@@ -267,39 +310,144 @@ describe("isWorkflowFile", () => {
         "",
         "C:\\Users\\dev\\project\\.github\\workflows\\ci.yml",
       );
-      expect(isWorkflowFile(doc)).toBe(true);
+      expect(isActionsFile(doc)).toBe(true);
     });
   });
 
-  describe("invalid workflow files", () => {
+  describe("composite action files", () => {
+    it("returns true for action.yml in .github/actions/<name>", () => {
+      const doc = mockDocument(
+        "",
+        "/project/.github/actions/my-action/action.yml",
+      );
+      expect(isActionsFile(doc)).toBe(true);
+    });
+
+    it("returns true for action.yaml in .github/actions/<name>", () => {
+      const doc = mockDocument(
+        "",
+        "/project/.github/actions/my-action/action.yaml",
+      );
+      expect(isActionsFile(doc)).toBe(true);
+    });
+
+    it("returns true for action.yml on Windows paths", () => {
+      const doc = mockDocument(
+        "",
+        "C:\\Users\\dev\\project\\.github\\actions\\setup\\action.yml",
+      );
+      expect(isActionsFile(doc)).toBe(true);
+    });
+
+    it("returns false for action.yml directly under .github/actions (no <name> subdir)", () => {
+      const doc = mockDocument("", "/project/.github/actions/action.yml");
+      expect(isActionsFile(doc)).toBe(false);
+    });
+  });
+
+  describe("repo-as-action files", () => {
+    it("returns true for action.yml at workspace root", () => {
+      const doc = mockDocument("", "/project/action.yml");
+      expect(isActionsFile(doc, "/project")).toBe(true);
+    });
+
+    it("returns true for action.yaml at workspace root", () => {
+      const doc = mockDocument("", "/project/action.yaml");
+      expect(isActionsFile(doc, "/project")).toBe(true);
+    });
+
+    it("returns true with Windows workspace folder path", () => {
+      const doc = mockDocument("", "C:\\Users\\dev\\project\\action.yml");
+      expect(isActionsFile(doc, "C:\\Users\\dev\\project")).toBe(true);
+    });
+
+    it("tolerates trailing separator on workspace folder path", () => {
+      const doc = mockDocument("", "/project/action.yml");
+      expect(isActionsFile(doc, "/project/")).toBe(true);
+    });
+
+    it("tolerates Windows drive-letter casing mismatch", () => {
+      const doc = mockDocument("", "C:\\proj\\action.yml");
+      expect(isActionsFile(doc, "c:\\proj")).toBe(true);
+    });
+
+    it("returns false for action.yml without workspace folder", () => {
+      const doc = mockDocument("", "/project/action.yml");
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for action.yml in workspace subdirectory", () => {
+      const doc = mockDocument("", "/project/sub/action.yml");
+      expect(isActionsFile(doc, "/project")).toBe(false);
+    });
+
+    it("returns false for action.yml in node_modules within workspace", () => {
+      const doc = mockDocument("", "/project/node_modules/some-pkg/action.yml");
+      expect(isActionsFile(doc, "/project")).toBe(false);
+    });
+  });
+
+  describe("invalid files", () => {
     it("returns false for non-yaml files in workflows directory", () => {
       const doc = mockDocument("", "/project/.github/workflows/README.md");
-      expect(isWorkflowFile(doc)).toBe(false);
+      expect(isActionsFile(doc)).toBe(false);
     });
 
     it("returns false for yaml files outside workflows directory", () => {
       const doc = mockDocument("", "/project/config.yml");
-      expect(isWorkflowFile(doc)).toBe(false);
+      expect(isActionsFile(doc)).toBe(false);
     });
 
-    it("returns false for yaml files in wrong github directory", () => {
-      const doc = mockDocument("", "/project/.github/actions/action.yml");
-      expect(isWorkflowFile(doc)).toBe(false);
-    });
-
-    it("returns false for yaml files in .github root", () => {
+    it("returns false for non-action yaml files in .github root", () => {
       const doc = mockDocument("", "/project/.github/dependabot.yml");
-      expect(isWorkflowFile(doc)).toBe(false);
+      expect(isActionsFile(doc)).toBe(false);
     });
 
     it("returns false for workflow-like path not in .github", () => {
       const doc = mockDocument("", "/project/workflows/ci.yml");
-      expect(isWorkflowFile(doc)).toBe(false);
+      expect(isActionsFile(doc)).toBe(false);
     });
 
     it("returns false for files with yml in name but wrong extension", () => {
       const doc = mockDocument("", "/project/.github/workflows/ci.yml.bak");
-      expect(isWorkflowFile(doc)).toBe(false);
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for action.yml.bak", () => {
+      const doc = mockDocument("", "/project/action.yml.bak");
+      expect(isActionsFile(doc, "/project")).toBe(false);
+    });
+
+    it("returns false for sibling .github/workflows-archive directory", () => {
+      const doc = mockDocument(
+        "",
+        "/project/.github/workflows-archive/old.yml",
+      );
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for sibling .github/workflows.bak directory", () => {
+      const doc = mockDocument("", "/project/.github/workflows.bak/ci.yml");
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for nested file inside .github/workflows", () => {
+      const doc = mockDocument("", "/project/.github/workflows/sub/ci.yml");
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for git diff scheme", () => {
+      const doc = mockDocument("", "/project/.github/workflows/ci.yml", "git");
+      expect(isActionsFile(doc)).toBe(false);
+    });
+
+    it("returns false for untitled scheme even on a matching path", () => {
+      const doc = mockDocument(
+        "",
+        "/project/.github/workflows/ci.yml",
+        "untitled",
+      );
+      expect(isActionsFile(doc)).toBe(false);
     });
   });
 });

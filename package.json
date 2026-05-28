@@ -39,7 +39,11 @@
   },
   "activationEvents": [
     "workspaceContains:.github/workflows/*.yml",
-    "workspaceContains:.github/workflows/*.yaml"
+    "workspaceContains:.github/workflows/*.yaml",
+    "workspaceContains:.github/actions/**/action.yml",
+    "workspaceContains:.github/actions/**/action.yaml",
+    "workspaceContains:action.yml",
+    "workspaceContains:action.yaml"
   ],
   "main": "./dist/extension.js",
   "contributes": {
