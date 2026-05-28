@@ -7,7 +7,10 @@ export type { VersionTags } from "./tagIndex";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const TAGS_CACHE_TTL_MS = 30 * 60 * 1000;
-const MAX_TAG_PAGES = 10;
+// ~300 tags is enough to resolve a pin for essentially every action, including
+// frequent releasers; pins to versions older than this window go unresolved
+// rather than paginating an unbounded number of requests.
+const MAX_TAG_PAGES = 3;
 const SECRET_KEY = "gha-version-checker.githubToken";
 
 const versionCache = new Map<string, CachedVersion>();
