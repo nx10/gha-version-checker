@@ -124,14 +124,6 @@ jobs:
   });
 
   describe("skipped references", () => {
-    it("skips SHA-pinned actions", () => {
-      const doc = mockDocument(
-        "    - uses: actions/checkout@a5ac7e51b41094c92402da3b24376905380afc29",
-      );
-      const actions = parseActions(doc);
-      expect(actions).toHaveLength(0);
-    });
-
     it("skips local actions with ./ prefix", () => {
       const doc = mockDocument("    - uses: ./.github/actions/my-action");
       const actions = parseActions(doc);
@@ -234,6 +226,45 @@ jobs:
       const doc = mockDocument("    - uses: some/action@1.2.3");
       const actions = parseActions(doc);
       expect(actions[0].currentVersion).toBe("1.2.3");
+    });
+  });
+
+  describe("SHA-pinned references", () => {
+    const SHA = "a5ac7e51b41094c92402da3b24376905380afc29";
+
+    it("emits a pin reference with pinnedSha set", () => {
+      const doc = mockDocument(`    - uses: actions/checkout@${SHA}`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "checkout",
+        pinnedSha: SHA,
+        line: 0,
+      });
+    });
+
+    it("emits a pin reference even with a trailing version comment", () => {
+      const doc = mockDocument(`    - uses: actions/checkout@${SHA} # v4.1.1`);
+      const actions = parseActions(doc);
+      expect(actions).toHaveLength(1);
+      expect(actions[0].pinnedSha).toBe(SHA);
+    });
+
+    it("does not set pinnedSha for tag references", () => {
+      const doc = mockDocument("    - uses: actions/checkout@v4");
+      const actions = parseActions(doc);
+      expect(actions[0].pinnedSha).toBeUndefined();
+    });
+
+    it("handles a subpath action pinned to a SHA", () => {
+      const doc = mockDocument(`    - uses: actions/cache/restore@${SHA}`);
+      const actions = parseActions(doc);
+      expect(actions[0]).toMatchObject({
+        owner: "actions",
+        repo: "cache",
+        pinnedSha: SHA,
+      });
     });
   });
 });

@@ -5,6 +5,7 @@ export interface ActionReference {
   line: number;
   startChar: number;
   endChar: number;
+  pinnedSha?: string;
 }
 
 export interface CachedVersion {

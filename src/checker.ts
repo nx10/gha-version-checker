@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import type { ActionReference } from "./types";
 import { parseActions } from "./parser";
-import { getLatestVersion } from "./github";
+import { getLatestVersion, getVersionTags } from "./github";
 import { compareVersions } from "./version";
 
 let diagnosticCollection: vscode.DiagnosticCollection;
@@ -33,22 +33,35 @@ export function initializeChecker(context: vscode.ExtensionContext): void {
 
 interface CheckResult {
   action: ActionReference;
+  currentVersion: string | null;
   latest: string | null;
+}
+
+// Resolve the comparable current version and latest version for an action.
+// For a SHA pin, the current version is reverse-looked-up from the repo's tag
+// inventory (token-gated); currentVersion is null when it cannot be resolved
+// (no token, or pinned to an untagged commit), signalling the action is skipped.
+async function resolveAction(action: ActionReference): Promise<CheckResult> {
+  const latest = await getLatestVersion(action.owner, action.repo);
+
+  if (!action.pinnedSha) {
+    return { action, currentVersion: action.currentVersion, latest };
+  }
+
+  const tags = await getVersionTags(action.owner, action.repo);
+  const currentVersion = tags?.bySha.get(action.pinnedSha) ?? null;
+  return { action, currentVersion, latest };
 }
 
 async function fetchVersions(
   actions: ActionReference[],
 ): Promise<CheckResult[]> {
-  return Promise.all(
-    actions.map(async (action) => ({
-      action,
-      latest: await getLatestVersion(action.owner, action.repo),
-    })),
-  );
+  return Promise.all(actions.map(resolveAction));
 }
 
 function createDiagnostic(
   action: ActionReference,
+  currentVersion: string,
   latest: string,
 ): vscode.Diagnostic {
   const range = new vscode.Range(
@@ -60,7 +73,7 @@ function createDiagnostic(
 
   const diagnostic = new vscode.Diagnostic(
     range,
-    `${action.owner}/${action.repo}: ${action.currentVersion} → ${latest} available`,
+    `${action.owner}/${action.repo}: ${currentVersion} → ${latest} available`,
     vscode.DiagnosticSeverity.Warning,
   );
 
@@ -108,15 +121,15 @@ export async function checkActionsFile(
     async () => {
       const results = await fetchVersions(actions);
 
-      for (const { action, latest } of results) {
-        if (!latest) {
+      for (const { action, currentVersion, latest } of results) {
+        if (!latest || !currentVersion) {
           continue;
         }
 
-        const status = compareVersions(action.currentVersion, latest);
+        const status = compareVersions(currentVersion, latest);
 
         if (status === "outdated") {
-          diagnostics.push(createDiagnostic(action, latest));
+          diagnostics.push(createDiagnostic(action, currentVersion, latest));
           outdatedDecorations.push(
             createDecoration(action, `  ⚠️ ${latest} available`),
           );

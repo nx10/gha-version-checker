@@ -1,10 +1,20 @@
 import * as vscode from "vscode";
 import type { CachedVersion } from "./types";
+import { buildVersionTags, parseNextLink } from "./tagIndex";
+import type { RawTag, VersionTags } from "./tagIndex";
+
+export type { VersionTags } from "./tagIndex";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const TAGS_CACHE_TTL_MS = 30 * 60 * 1000;
+const MAX_TAG_PAGES = 10;
 const SECRET_KEY = "gha-version-checker.githubToken";
 
 const versionCache = new Map<string, CachedVersion>();
+const versionTagsCache = new Map<
+  string,
+  { tags: VersionTags; timestamp: number }
+>();
 let secretStorage: vscode.SecretStorage | undefined;
 
 interface GitHubRelease {
@@ -62,6 +72,17 @@ function setCachedVersion(owner: string, repo: string, version: string): void {
   });
 }
 
+function warnIfRateLimited(response: Response): void {
+  if (
+    response.status === 403 &&
+    response.headers.get("x-ratelimit-remaining") === "0"
+  ) {
+    vscode.window.showWarningMessage(
+      "GitHub API rate limit exceeded. Run 'GitHub Actions Version Checker: Set GitHub Token' to raise the limit.",
+    );
+  }
+}
+
 async function fetchLatestRelease(
   owner: string,
   repo: string,
@@ -77,15 +98,7 @@ async function fetchLatestRelease(
     return release.tag_name;
   }
 
-  if (response.status === 403) {
-    const remaining = response.headers.get("x-ratelimit-remaining");
-    if (remaining === "0") {
-      vscode.window.showWarningMessage(
-        "GitHub API rate limit exceeded. Run 'GitHub Actions Version Checker: Set GitHub Token' to raise the limit.",
-      );
-    }
-  }
-
+  warnIfRateLimited(response);
   return null;
 }
 
@@ -139,6 +152,61 @@ export async function getLatestVersion(
   }
 }
 
+function getCachedTags(owner: string, repo: string): VersionTags | null {
+  const cached = versionTagsCache.get(getCacheKey(owner, repo));
+  if (cached && Date.now() - cached.timestamp < TAGS_CACHE_TTL_MS) {
+    return cached.tags;
+  }
+  return null;
+}
+
+// Fetch a repo's version-like tags and their commit SHAs, as both forward and
+// reverse maps. Returns null when no token is configured — pin support is
+// token-gated because this paginates over potentially many tags.
+export async function getVersionTags(
+  owner: string,
+  repo: string,
+): Promise<VersionTags | null> {
+  const cached = getCachedTags(owner, repo);
+  if (cached) {
+    return cached;
+  }
+
+  const token = await getToken();
+  if (!token) {
+    return null;
+  }
+  const headers = buildHeaders(token);
+
+  const entries: RawTag[] = [];
+  try {
+    let url: string | null =
+      `https://api.github.com/repos/${owner}/${repo}/tags?per_page=100`;
+    let page = 0;
+    while (url && page < MAX_TAG_PAGES) {
+      const response: Response = await fetch(url, { headers });
+      if (!response.ok) {
+        warnIfRateLimited(response);
+        return null;
+      }
+      const tags = (await response.json()) as RawTag[];
+      entries.push(...tags);
+      url = parseNextLink(response.headers.get("link"));
+      page++;
+    }
+  } catch (error) {
+    console.error(`Failed to fetch tags for ${owner}/${repo}:`, error);
+    return null;
+  }
+
+  const result = buildVersionTags(entries);
+  versionTagsCache.set(getCacheKey(owner, repo), {
+    tags: result,
+    timestamp: Date.now(),
+  });
+  return result;
+}
+
 export async function setToken(token: string): Promise<void> {
   if (!secretStorage) {
     throw new Error("SecretStorage not initialized");
@@ -155,4 +223,5 @@ export async function deleteToken(): Promise<void> {
 
 export function clearCache(): void {
   versionCache.clear();
+  versionTagsCache.clear();
 }

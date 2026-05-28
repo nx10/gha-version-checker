@@ -3,7 +3,7 @@ import type { ActionReference } from "./types";
 
 const ACTION_PATTERN = /uses:\s*['"]?([^@\s'"]+)@([^\s'"#]+)/;
 const SHA_PATTERN = /^[a-f0-9]{40}$/i;
-const SEMVER_TAG_PATTERN = /^v?\d+(\.\d+)*(-[\w.]+)?(\+[\w.]+)?$/;
+export const SEMVER_TAG_PATTERN = /^v?\d+(\.\d+)*(-[\w.]+)?(\+[\w.]+)?$/;
 
 export function parseActions(document: vscode.TextDocument): ActionReference[] {
   const actions: ActionReference[] = [];
@@ -32,8 +32,18 @@ export function parseActions(document: vscode.TextDocument): ActionReference[] {
       continue;
     }
 
-    // Skip SHAs
+    // SHA-pinned ref: emit as a pin; the version is resolved later from the
+    // repo's tag inventory (requires a GitHub token), not from any comment.
     if (SHA_PATTERN.test(version)) {
+      actions.push({
+        owner: parts[0],
+        repo: parts[1],
+        currentVersion: version,
+        line: lineNum,
+        startChar: match.index!,
+        endChar: match.index! + match[0].length,
+        pinnedSha: version,
+      });
       continue;
     }
 
