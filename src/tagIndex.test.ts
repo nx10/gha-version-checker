@@ -43,6 +43,20 @@ describe("buildVersionTags", () => {
     expect(reversed.bySha.get("shared")).toBe("v4.1.1");
   });
 
+  it("prefers a stable tag over a prerelease on the same commit", () => {
+    const forward = buildVersionTags([
+      tag("v4.1.1", "shared"),
+      tag("v4.1.1-beta", "shared"),
+    ]);
+    const reversed = buildVersionTags([
+      tag("v4.1.1-beta", "shared"),
+      tag("v4.1.1", "shared"),
+    ]);
+
+    expect(forward.bySha.get("shared")).toBe("v4.1.1");
+    expect(reversed.bySha.get("shared")).toBe("v4.1.1");
+  });
+
   it("returns empty maps for no version tags", () => {
     const { bySha, byTag } = buildVersionTags([tag("main", "sha")]);
     expect(byTag.size).toBe(0);
@@ -68,5 +82,14 @@ describe("parseNextLink", () => {
 
   it("returns null for a missing header", () => {
     expect(parseNextLink(null)).toBeNull();
+  });
+
+  it("handles a next URL containing a comma", () => {
+    const header =
+      '<https://api.github.com/x/tags?ids=1,2&page=2>; rel="next", ' +
+      '<https://api.github.com/x/tags?ids=1,2&page=9>; rel="last"';
+    expect(parseNextLink(header)).toBe(
+      "https://api.github.com/x/tags?ids=1,2&page=2",
+    );
   });
 });

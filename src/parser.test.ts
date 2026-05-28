@@ -257,6 +257,14 @@ jobs:
       expect(actions[0].pinnedSha).toBeUndefined();
     });
 
+    it("normalizes an uppercase SHA to lowercase", () => {
+      const doc = mockDocument(
+        `    - uses: actions/checkout@${SHA.toUpperCase()}`,
+      );
+      const actions = parseActions(doc);
+      expect(actions[0].pinnedSha).toBe(SHA);
+    });
+
     it("handles a subpath action pinned to a SHA", () => {
       const doc = mockDocument(`    - uses: actions/cache/restore@${SHA}`);
       const actions = parseActions(doc);

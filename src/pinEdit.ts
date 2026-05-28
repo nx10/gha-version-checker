@@ -10,6 +10,9 @@ export function buildPinnedLine(
   newSha: string,
   newVersion: string,
 ): string {
+  if (!SHA_TOKEN.test(lineText)) {
+    return lineText;
+  }
   const withSha = lineText.replace(SHA_TOKEN, `@${newSha}`);
   const hashIndex = withSha.indexOf("#");
   const base = hashIndex >= 0 ? withSha.slice(0, hashIndex) : withSha;

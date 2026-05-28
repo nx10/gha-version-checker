@@ -11,13 +11,25 @@ export interface VersionTags {
   byTag: Map<string, string>;
 }
 
-function isHigherVersion(a: string, b: string): boolean {
-  const ca = semver.coerce(a);
-  const cb = semver.coerce(b);
-  if (!ca || !cb) {
+// Is `candidate` a better reverse-map entry than `current` for a shared
+// commit? Prefer a parseable version over an unparseable one, then a higher
+// version, and break ties toward a stable tag over a prerelease.
+function isBetterVersion(candidate: string, current: string): boolean {
+  const cc = semver.coerce(candidate);
+  const ce = semver.coerce(current);
+  if (!cc) {
     return false;
   }
-  return semver.gt(ca, cb);
+  if (!ce) {
+    return true;
+  }
+  if (semver.gt(cc, ce)) {
+    return true;
+  }
+  if (semver.lt(cc, ce)) {
+    return false;
+  }
+  return !candidate.includes("-") && current.includes("-");
 }
 
 // Build reverse (sha -> tag) and forward (tag -> sha) maps from raw tag
@@ -34,7 +46,7 @@ export function buildVersionTags(entries: RawTag[]): VersionTags {
     }
     byTag.set(tag.name, tag.commit.sha);
     const existing = bySha.get(tag.commit.sha);
-    if (existing === undefined || isHigherVersion(tag.name, existing)) {
+    if (existing === undefined || isBetterVersion(tag.name, existing)) {
       bySha.set(tag.commit.sha, tag.name);
     }
   }
@@ -47,11 +59,6 @@ export function parseNextLink(linkHeader: string | null): string | null {
   if (!linkHeader) {
     return null;
   }
-  for (const part of linkHeader.split(",")) {
-    const match = /<([^>]+)>;\s*rel="next"/.exec(part);
-    if (match) {
-      return match[1];
-    }
-  }
-  return null;
+  const match = /<([^>]+)>;\s*rel="next"/.exec(linkHeader);
+  return match ? match[1] : null;
 }

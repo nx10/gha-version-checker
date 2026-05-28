@@ -39,4 +39,9 @@ describe("buildPinnedLine", () => {
       `      - uses: "actions/checkout@${NEW_SHA}" # v4.2.0`,
     );
   });
+
+  it("returns the line unchanged when no SHA is present", () => {
+    const line = "      - uses: actions/checkout@v4";
+    expect(buildPinnedLine(line, NEW_SHA, "v4.2.0")).toBe(line);
+  });
 });

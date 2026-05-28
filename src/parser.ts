@@ -42,7 +42,7 @@ export function parseActions(document: vscode.TextDocument): ActionReference[] {
         line: lineNum,
         startChar: match.index!,
         endChar: match.index! + match[0].length,
-        pinnedSha: version,
+        pinnedSha: version.toLowerCase(),
       });
       continue;
     }
