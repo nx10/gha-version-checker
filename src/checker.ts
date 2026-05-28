@@ -5,6 +5,12 @@ import { getLatestVersion, getVersionTags } from "./github";
 import type { VersionTags } from "./github";
 import { compareVersions } from "./version";
 
+// Inline indicators appended after a `uses:` line. Written as Unicode escapes
+// so the source stays ASCII and the exact code points are unambiguous (the
+// warning sign needs the U+FE0F variation selector to render in color).
+const WARNING_ICON = "\u26A0\uFE0F"; // ⚠️
+const CHECK_ICON = "\u2705"; // ✅
+
 let diagnosticCollection: vscode.DiagnosticCollection;
 let outdatedDecorationType: vscode.TextEditorDecorationType;
 let upToDateDecorationType: vscode.TextEditorDecorationType;
@@ -167,10 +173,12 @@ export async function checkActionsFile(
         if (status === "outdated") {
           diagnostics.push(createDiagnostic(action, currentVersion, latest));
           outdatedDecorations.push(
-            createDecoration(action, `  ⚠️ ${latest} available`),
+            createDecoration(action, `  ${WARNING_ICON} ${latest} available`),
           );
         } else if (status === "up-to-date") {
-          upToDateDecorations.push(createDecoration(action, "  ✓ latest"));
+          upToDateDecorations.push(
+            createDecoration(action, `  ${CHECK_ICON} latest`),
+          );
         }
       }
     },
