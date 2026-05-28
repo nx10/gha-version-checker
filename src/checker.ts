@@ -92,7 +92,7 @@ function createDecoration(
   };
 }
 
-export async function checkWorkflowFile(
+export async function checkActionsFile(
   document: vscode.TextDocument,
 ): Promise<void> {
   const actions = parseActions(document);

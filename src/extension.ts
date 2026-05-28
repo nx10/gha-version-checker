@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
-import { isWorkflowFile } from "./parser";
+import { isActionsFile } from "./parser";
 import { clearCache, deleteToken, initializeGitHub, setToken } from "./github";
-import { initializeChecker, checkWorkflowFile } from "./checker";
+import { initializeChecker, checkActionsFile } from "./checker";
 import { UpdateActionVersionProvider } from "./codeActions";
 
 export function activate(context: vscode.ExtensionContext): void {
@@ -10,15 +10,22 @@ export function activate(context: vscode.ExtensionContext): void {
   registerCommands(context);
   registerCodeActions(context);
   registerEventHandlers(context);
-  checkOpenWorkflows();
+  checkOpenActionsFiles();
+}
+
+function maybeCheck(doc: vscode.TextDocument): void {
+  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
+  if (isActionsFile(doc, folder?.uri.fsPath)) {
+    checkActionsFile(doc);
+  }
 }
 
 function registerCommands(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.commands.registerCommand("gha-version-checker.checkVersions", () => {
       const editor = vscode.window.activeTextEditor;
-      if (editor && isWorkflowFile(editor.document)) {
-        checkWorkflowFile(editor.document);
+      if (editor) {
+        maybeCheck(editor.document);
       }
     }),
     vscode.commands.registerCommand(
@@ -60,7 +67,14 @@ function registerCommands(context: vscode.ExtensionContext): void {
 function registerCodeActions(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
     vscode.languages.registerCodeActionsProvider(
-      { pattern: "**/.github/workflows/*.{yml,yaml}" },
+      [
+        { scheme: "file", pattern: "**/.github/workflows/*.{yml,yaml}" },
+        {
+          scheme: "file",
+          pattern: "**/.github/actions/**/action.{yml,yaml}",
+        },
+        { scheme: "file", pattern: "**/action.{yml,yaml}" },
+      ],
       new UpdateActionVersionProvider(),
       {
         providedCodeActionKinds:
@@ -72,35 +86,25 @@ function registerCodeActions(context: vscode.ExtensionContext): void {
 
 function registerEventHandlers(context: vscode.ExtensionContext): void {
   context.subscriptions.push(
-    vscode.workspace.onDidOpenTextDocument((doc) => {
-      if (isWorkflowFile(doc)) {
-        checkWorkflowFile(doc);
-      }
-    }),
+    vscode.workspace.onDidOpenTextDocument(maybeCheck),
   );
 
   context.subscriptions.push(
-    vscode.workspace.onDidSaveTextDocument((doc) => {
-      if (isWorkflowFile(doc)) {
-        checkWorkflowFile(doc);
-      }
-    }),
+    vscode.workspace.onDidSaveTextDocument(maybeCheck),
   );
 
   context.subscriptions.push(
     vscode.window.onDidChangeActiveTextEditor((editor) => {
-      if (editor && isWorkflowFile(editor.document)) {
-        checkWorkflowFile(editor.document);
+      if (editor) {
+        maybeCheck(editor.document);
       }
     }),
   );
 }
 
-function checkOpenWorkflows(): void {
+function checkOpenActionsFiles(): void {
   for (const editor of vscode.window.visibleTextEditors) {
-    if (isWorkflowFile(editor.document)) {
-      checkWorkflowFile(editor.document);
-    }
+    maybeCheck(editor.document);
   }
 }
 

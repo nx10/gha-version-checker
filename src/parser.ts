@@ -60,10 +60,50 @@ export function parseActions(document: vscode.TextDocument): ActionReference[] {
   return actions;
 }
 
-export function isWorkflowFile(doc: vscode.TextDocument): boolean {
-  const path = doc.uri.fsPath;
-  const isInWorkflowDir =
-    path.includes(".github/workflows") || path.includes(".github\\workflows");
-  const isYaml = path.endsWith(".yml") || path.endsWith(".yaml");
-  return isInWorkflowDir && isYaml;
+const YAML_EXTENSION = /\.ya?ml$/;
+const WORKFLOW_PATH = /\/\.github\/workflows\/[^/]+\.ya?ml$/;
+const COMPOSITE_ACTION_PATH = /\/\.github\/actions\/.+\/action\.ya?ml$/;
+
+// Normalize separators, strip trailing slashes, and upper-case a Windows
+// drive letter — VS Code can report inconsistent drive casing across APIs
+// (e.g. `c:\proj` from getWorkspaceFolder vs `C:\proj\...` from a document).
+function normalizeFsPath(fsPath: string): string {
+  return fsPath
+    .replace(/\\/g, "/")
+    .replace(/\/+$/, "")
+    .replace(
+      /^([a-zA-Z]):/,
+      (_match, drive: string) => `${drive.toUpperCase()}:`,
+    );
+}
+
+export function isActionsFile(
+  doc: vscode.TextDocument,
+  workspaceFolderFsPath?: string,
+): boolean {
+  if (doc.uri.scheme !== "file") {
+    return false;
+  }
+
+  const normalized = normalizeFsPath(doc.uri.fsPath);
+  if (!YAML_EXTENSION.test(normalized)) {
+    return false;
+  }
+
+  if (
+    WORKFLOW_PATH.test(normalized) ||
+    COMPOSITE_ACTION_PATH.test(normalized)
+  ) {
+    return true;
+  }
+
+  if (workspaceFolderFsPath !== undefined) {
+    const root = normalizeFsPath(workspaceFolderFsPath);
+    return (
+      normalized === `${root}/action.yml` ||
+      normalized === `${root}/action.yaml`
+    );
+  }
+
+  return false;
 }
